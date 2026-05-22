@@ -1,4 +1,5 @@
 const mineflayer = require('mineflayer');
+const { plugin: authme } = require('mineflayer-authme');
 const http = require('http');
 
 // ─── CONFIGURATION ──────────────────────────────────────────────
@@ -16,15 +17,39 @@ function createBotInstance() {
     host: SERVER_IP,
     port: SERVER_PORT,
     username: BOT_NAME,
-    auth: 'offline' // Configured for servers using custom registration/login plugins
+    auth: 'offline', 
+    skipValidation: true 
   });
 
-  // ─── STEP A: AUTO LOGIN ─────────────────────────────────────
-  bot.once('spawn', () => {
-    console.log("Bot joined! Sending login command...");
-    setTimeout(() => {
-      if (bot) bot.chat(`/login ${BOT_PASSWORD}`);
-    }, 1500);
+  bot.loadPlugin(authme);
+
+  // ─── STEP A: REPEATING REGISTER & LOGIN LOOP ──────────────────
+  bot.once('login', () => {
+    console.log("Bot connected to network! Starting registration/login loop...");
+    
+    let attempts = 0;
+    const maxAttempts = 3;
+
+    function attemptAuthLoop() {
+      if (!bot) return; 
+      
+      attempts++;
+      console.log(`Sending Auth Commands (Attempt ${attempts}/${maxAttempts})...`);
+      
+      // Sends registration in case the account is brand new
+      bot.chat(`/register ${BOT_PASSWORD} ${BOT_PASSWORD}`);
+      
+      // Sends login in case the account is already registered
+      bot.chat(`/login ${BOT_PASSWORD}`);
+
+      if (attempts < maxAttempts) {
+        setTimeout(attemptAuthLoop, 3000); // Wait 3 seconds and retry
+      } else {
+        console.log("Auth loop sequence complete.");
+      }
+    }
+
+    setTimeout(attemptAuthLoop, 2000);
 
     // ─── STEP C: SAFE ANTI-AFK ──────────────────────────────────
     clearInterval(afkInterval);
@@ -35,12 +60,11 @@ function createBotInstance() {
           if (bot) bot.setControlState('jump', false);
         }, 500);
       }
-    }, 60000); // Jumps once every 60 seconds
+    }, 60000); 
   });
 
   // ─── STEP B: AUTO TPA ────────────────────────────────────────
   bot.on('chat', (username, message) => {
-    // Only pay attention to NotchJrJr
     if (username.toLowerCase() !== MY_USERNAME.toLowerCase()) return;
     
     if (message.toLowerCase().includes('tpa') || message.toLowerCase().includes('tpahere')) {
@@ -57,7 +81,6 @@ function createBotInstance() {
   bot.on('end', () => {
     console.log("Disconnected from server. Cleaning up loop...");
     clearInterval(afkInterval); 
-    
     console.log("Reconnecting in 10 seconds...");
     setTimeout(createBotInstance, 10000);
   });
@@ -77,6 +100,4 @@ createBotInstance();
 http.createServer((req, res) => {
   res.write("Bot status: ACTIVE");
   res.end();
-}).listen(process.env.PORT || 3000, () => {
-  console.log("Web server is running to satisfy cloud hosting requirements.");
-});
+}).listen(process.env.PORT || 3000);
